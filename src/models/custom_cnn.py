@@ -12,8 +12,12 @@ Two variants live here, for two different formulations of "model 3":
 
 :class:`CustomCNN` (superseded, kept for reproducibility)
     Classifies a whole 256x256 patch: "does this patch contain any debris?".
-    This was built first and its 5-seed result is recorded in
-    ``test/data/outputs/custom_cnn_seed_sweep.json`` (test F1 0.677 +/- 0.075).
+    This was built first and its sweep is recorded in
+    ``test/data/outputs/custom_cnn_seed_sweep.json``: 3 seeds, patch-level test
+    F1 0.733 +/- 0.024 against a trivial all-positive floor of 0.439. (An
+    earlier draft of this docstring quoted 0.677 +/- 0.075 from a run that was
+    superseded and whose JSON no longer exists; the figure above is the one the
+    surviving artifact reports.)
     It is superseded because a patch-level label cannot be compared against
     per-pixel RF / U-Net metrics without first agreeing a shared target — the
     blocker that the window formulation removes. Left importable so the pushed
