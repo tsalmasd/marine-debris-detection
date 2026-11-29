@@ -140,6 +140,37 @@ labelled imbalance. None can claim to address scene-level imbalance, and nothing
 here measures how any model behaves over open water. That is a limitation to
 write down, not an experiment to run.
 
+### The benchmark cannot resolve what the thesis measures
+
+`src/validation/power_analysis.py` (added 2026-11-29) puts a number on it. On the
+359 test patches the mean paired minimum detectable effect at 80% power is
+**0.082 F1**, while the four models span **0.023** in seed-mean F1. Resolving
+0.023 would take **12.9×** the test patches (~4,600). The scaling exponent is
+measured, not assumed: −0.506 for F1 against a theoretical −0.5.
+
+The mechanism is clustering, not the raw pixel count. The patch bootstrap's
+recall SE is 2.5–7.3× the binomial SE those 381 debris pixels would imply if they
+were independent, so the split carries the information of roughly **52 to 152
+independent debris pixels**. Debris occurs in contiguous slicks: a model that
+finds one slick gets all of its pixels at once.
+
+This is the strongest available answer to "you found no difference because you
+could not have". It is a result, not a caveat — write it up in §8.4 and put the
+minimum detectable effect beside the observed spread.
+
+### MADOS would not fix it — audited 2026-11-29
+
+See `docs/mados_audit.md`. Two findings. The distributed 10 m class masks in
+`data/MADOS/` label 99.744% of pixels and do not match the authors' own published
+class distribution; `conf != 0` recovers the real sparse annotation (1,544,187
+pixels, matching the published ~1.5M, Marine Debris to within 2%). So MADOS
+offers **2.7×** MARIDA's test debris pixels (1,046 vs 381), not the ~90× the
+dense masks suggest. And 728 test patches would bring the F1 MDE only to 0.057,
+still 2.5× the 0.023 effect being chased.
+
+Decision: cite MADOS, do not retrain on it. If a result is wanted anyway, the
+bounded version is the RF alone on `conf != 0` — no GPU, one row.
+
 ### The loss functions are already installed
 
 `environment.yml` pins `segmentation-models-pytorch==0.3.4` and nothing imports
@@ -344,11 +375,18 @@ blocker, not the network.
    differences plus a patch-level bootstrap, in `src/validation/bootstrap.py` and
    `src/training/sweep_rf.py`. The F1 difference interval includes zero; the
    precision and recall intervals do not.
-3. The loss experiment, in the order given: swappable loss, batch Dice, then the
+3. ~~Quantify what the benchmark can resolve~~ — **done 2026-11-29.**
+   `src/validation/power_analysis.py`: minimum detectable effect, the measured
+   SE scaling curve, and the effective sample size behind the 381 debris pixels.
+   This is what the negative result rests on, so it comes before any further
+   modelling.
+4. The loss experiment, in the order given: swappable loss, batch Dice, then the
    four variants and the write-up. Remember it is diagnostic now, not a hunt for
    a better score.
-4. The third model, alongside the ablation runs if the GPU is the bottleneck.
-5. The full-scene check and the threshold selection last. Genuinely secondary.
+5. The error analysis — false positives by true MARIDA class, per-scene
+   breakdown, worst-case patches. Highest-value remaining science: it explains
+   *why* the curve is flat, which the power analysis only bounds.
+6. The full-scene check and the threshold selection last. Genuinely secondary.
 
 One thing not in the original plan, worth deciding deliberately: the U-Net
 dataset applies **no augmentation** at all — no flips, no rotations

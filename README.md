@@ -56,11 +56,14 @@ marine-plastic-detection/
 │   │   ├── ablation_features.py # RQ2 feature ablation (bands vs indices vs spatial)
 │   │   ├── threshold.py         # Decision-threshold sweep on val (selection TODO)
 │   │   ├── bootstrap.py         # Patch-level bootstrap CIs + paired model contrast
+│   │   ├── power_analysis.py    # Minimum detectable effect + effective sample size
 │   │   └── figures.py           # Thesis figures — run AFTER evaluate_unet
 │   └── inference/
 │       ├── export_predictions.py       # Export RF GeoTIFFs for QGIS
 │       └── export_predictions_unet.py  # Export U-Net GeoTIFFs for QGIS
 │
+├── docs/
+│   └── mados_audit.md   # Why the MADOS benchmark was audited but not adopted
 ├── tests/               # pytest suite (window augmentation correctness)
 ├── pytest.ini           # testpaths = tests  (NOT test/, the artifacts dir)
 ├── test/data/           # Run artifacts (gitignored): model/, val/, outputs/
@@ -331,6 +334,70 @@ split); the rest are *unlabelled*, not verified debris-free, and are excluded
 from both loss and metrics. The imbalance these models actually confront is
 ≈197:1 **among annotated pixels**, and the false-positive rate over open water
 is not measured by these experiments at all.
+
+### How small a difference could this have detected? (power analysis)
+
+```bash
+python -m src.validation.power_analysis
+python -m src.validation.power_analysis --target-f1-delta 0.0228 --compare-n-patches 728
+```
+
+The bootstrap above says no F1 difference is resolvable. That invites the
+obvious objection — that nothing was found because nothing *could* have been —
+and an unquantified caveat is no answer to it. This module answers it with the
+**minimum detectable effect**: the smallest true difference the protocol would
+resolve, from the SE of the paired contrast, at 80% power. Per-patch confusion
+counts are cached to `patch_counts.npz`, so re-running with a different
+hypothesis needs neither a GPU nor the checkpoints.
+
+| Metric | Observed spread | MDE(80%) best / mean / worst contrast | MDE ÷ spread |
+|---|---|---|---|
+| Precision | 0.092 | 0.080 / 0.099 / 0.122 | 1.1× |
+| Recall | 0.105 | 0.073 / 0.111 / 0.155 | 1.1× |
+| F1 | 0.049 | 0.056 / **0.082** / 0.097 | 1.7× |
+| IoU | 0.070 | 0.083 / 0.116 / 0.140 | 1.7× |
+
+Reading: **the benchmark cannot resolve the differences it was built to
+measure.** On F1 the mean detectable effect is 0.082, while the four models span
+0.049 — and that 0.049 is the spread between *promoted checkpoints*, which is
+inflated by seed selection. The spread between 5-seed means is 0.023 (CNN-16
+0.806 to CNN-32 0.828), and resolving that would take
+
+| Target F1 Δ | × test patches | Implies |
+|---|---|---|
+| 0.049 (promoted-checkpoint spread) | 2.8× | ~1,000 patches |
+| **0.023 (seed-mean spread)** | **12.9×** (6.0–17.9× across contrasts) | **~4,600 patches** |
+
+The extrapolation is measured rather than assumed: re-running the paired
+bootstrap at 0.25×, 0.5×, 1×, 2× and 4× the split gives a fitted exponent of
+**−0.506** for F1 against a theoretical −0.5 (precision −0.514, recall −0.475,
+IoU −0.497), so SE really does fall as 1/√n here and the multiplier is the
+square of the MDE ratio. Draws above 1× assume a larger benchmark drawn from the
+same patch distribution; one that annotates systematically harder scenes is not
+described by the curve.
+
+**What the 381 debris pixels are actually worth.** Treating them as independent
+draws would give a binomial SE of ~0.013–0.020 on recall; the patch bootstrap
+gives 0.025–0.040. The ratio of variances is the design effect, and the pixel
+count divided by it is the effective sample size:
+
+| Model | Recall: deff → effective n | Precision: deff → effective n |
+|---|---|---|
+| Random Forest (1 px) | 2.7 → 140 | 3.8 → 102 |
+| CNN-16 | 7.3 → **52** | 4.1 → 107 |
+| CNN-32 | 5.0 → 76 | 4.3 → 108 |
+| U-Net (256 px) | 2.5 → 152 | 7.2 → 67 |
+
+So the test split's 381 annotated debris pixels carry the information of roughly
+**52 to 152 independent ones**, depending on the model. That is the single
+cleanest statement of the benchmark's limit, and it is why the context curve is
+flat: clustering, not pixel count, is the binding constraint.
+
+**Would a bigger benchmark fix it?** Extrapolating to 728 test patches — the
+MADOS test split, 2.03× this one — the F1 MDE falls from 0.082 to 0.057, still
+2.5× the 0.023 effect being chased. See `docs/mados_audit.md`: MADOS offers
+2.7× MARIDA's annotated debris pixels, not the ~90× its distributed dense masks
+appear to offer, and it would not make the curve resolvable.
 
 ### Feature ablation (RQ2)
 
