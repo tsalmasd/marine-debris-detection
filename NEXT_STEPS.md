@@ -158,6 +158,33 @@ This is the strongest available answer to "you found no difference because you
 could not have". It is a result, not a caveat — write it up in §8.4 and put the
 minimum detectable effect beside the observed spread.
 
+### The flat curve has a mechanism — error analysis 2026-12-02
+
+`src/validation/error_analysis.py`. Three findings, all on the same 194,863
+annotated test pixels.
+
+1. **Water is not the problem.** Sediment-Laden Water (93,037 px), Clouds
+   (32,843), Turbid Water (32,226) and Marine Water (23,443) all sit at or below
+   a 0.03% false-positive rate for every model. The 510:1 imbalance is real but
+   the errors are not there, so the loss-weighting story matters less than this
+   document previously assumed.
+2. **141 pixels own the error budget.** Natural Organic Material (49 px) runs a
+   28.6% → 40.8% → 49.0% false-positive rate as context grows, and Mixed Water
+   (92 px) goes from 0.0% for the RF to 32.6% for CNN-32. Together they are 18%
+   of the RF's false positives, 43% of CNN-16's and 48% of CNN-32's.
+3. **The models do not fail on the same pixels** — only 4.1% of false positives
+   and 1.7% of misses are shared by all four, with pairwise FP Jaccard 0.11–0.36.
+
+So the curve is flat for a subtler reason than "everything fails alike": context
+**redistributes** errors. The CNNs fix the RF's Ship/Wakes/Foam confusions and
+gain ~18 points of recall on 1–5 px slicks (53% of the test debris), then give
+it back on Mixed Water and on the largest slicks. Per-scene F1 swings much wider
+than any model difference (RF 0.276 vs CNN-32 0.930 on `19-9-18_16PDC`; RF 0.941
+vs CNN-16 0.476 on `16-2-18_16PEC`).
+
+Write this up as its own results section — it is the mechanism behind the
+headline result, and it is the answer to "so what did you learn?".
+
 ### MADOS would not fix it — audited 2026-11-29
 
 See `docs/mados_audit.md`. Two findings. The distributed 10 m class masks in
@@ -380,13 +407,19 @@ blocker, not the network.
    SE scaling curve, and the effective sample size behind the 381 debris pixels.
    This is what the negative result rests on, so it comes before any further
    modelling.
-4. The loss experiment, in the order given: swappable loss, batch Dice, then the
-   four variants and the write-up. Remember it is diagnostic now, not a hunt for
-   a better score.
-5. The error analysis — false positives by true MARIDA class, per-scene
-   breakdown, worst-case patches. Highest-value remaining science: it explains
-   *why* the curve is flat, which the power analysis only bounds.
-6. The full-scene check and the threshold selection last. Genuinely secondary.
+4. ~~The error analysis~~ — **done 2026-12-02.** `src/validation/error_analysis.py`:
+   false positives by true MARIDA class, error-set overlap, recall by slick
+   size, per-scene F1, worst-case patches. This is the mechanism behind the
+   headline result.
+5. **Cut 2026-12-02: the physics-guided index channels and the four-variant loss
+   experiment.** The detectability analysis shows a 0.023 F1 effect cannot be
+   resolved on this split, so neither experiment could produce a reportable
+   difference. The `S/(S+1)` Dice collapse is reported analytically instead — it
+   is a derivation, not an experiment. Record this in the thesis as a scope
+   decision justified by §8.4, not as unfinished work.
+6. Threshold selection on validation (`threshold.py` still says "selection
+   TODO") and the full-scene check. Secondary, but the threshold is a real
+   methodological gap: every reported number assumes 0.5.
 
 One thing not in the original plan, worth deciding deliberately: the U-Net
 dataset applies **no augmentation** at all — no flips, no rotations

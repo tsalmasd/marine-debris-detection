@@ -57,6 +57,7 @@ marine-plastic-detection/
 │   │   ├── threshold.py         # Decision-threshold sweep on val (selection TODO)
 │   │   ├── bootstrap.py         # Patch-level bootstrap CIs + paired model contrast
 │   │   ├── power_analysis.py    # Minimum detectable effect + effective sample size
+│   │   ├── error_analysis.py    # FP by true class, error overlap, per-scene F1
 │   │   └── figures.py           # Thesis figures — run AFTER evaluate_unet
 │   └── inference/
 │       ├── export_predictions.py       # Export RF GeoTIFFs for QGIS
@@ -398,6 +399,69 @@ MADOS test split, 2.03× this one — the F1 MDE falls from 0.082 to 0.057, stil
 2.5× the 0.023 effect being chased. See `docs/mados_audit.md`: MADOS offers
 2.7× MARIDA's annotated debris pixels, not the ~90× its distributed dense masks
 appear to offer, and it would not make the curve resolvable.
+
+### Why the curve is flat (error analysis)
+
+```bash
+python -m src.validation.error_analysis
+```
+
+The bootstrap says the models tie; the power analysis says a tie was the only
+possible finding. Neither says what the models actually get wrong. This does,
+on the same 194,863 annotated test pixels, keeping each pixel's raw MARIDA
+class instead of collapsing it to a binary target. The pixel table is cached to
+`pixel_table.npz`, so every breakdown after the first is free.
+
+**Water is not the problem.** Of the four largest negative classes —
+Sediment-Laden Water (93,037 px), Clouds (32,843), Turbid Water (32,226),
+Marine Water (23,443) — every model's false-positive rate is at or below 0.03%.
+The 510:1 imbalance is real but it is not where the errors live.
+
+**Two tiny classes own the error budget.** False-positive rate within each class:
+
+| True class | Pixels | RF (1 px) | CNN-16 | CNN-32 | U-Net (256 px) |
+|---|---|---|---|---|---|
+| 4 Natural Organic Material | 49 | 28.6% | 40.8% | **49.0%** | 46.9% |
+| 15 Mixed Water | 92 | 0.0% | 22.8% | **32.6%** | 7.6% |
+| 9 Foam | 387 | 1.8% | 1.3% | 0.3% | 3.1% |
+| 12 Waves | 1,865 | 0.9% | 1.1% | 1.0% | 2.8% |
+| 5 Ship | 1,174 | 2.0% | 0.4% | 1.1% | 2.1% |
+
+Those 141 pixels account for 18% of the RF's false positives, **43%** of
+CNN-16's, **48%** of CNN-32's and 22% of the U-Net's. Natural Organic Material
+is the one class every model fails on, and the failure gets *worse* with
+context, not better: 28.6% → 40.8% → 49.0%. Mixed Water is acquired only by the
+window CNNs; the RF never once calls it debris.
+
+**The models do not fail on the same pixels.** Only **11 of 269** false-positive
+pixels (4.1%) and **2 of 116** missed debris pixels (1.7%) are wrong for all
+four models. Pairwise Jaccard on the false-positive sets runs 0.11 (RF vs
+CNN-16) to 0.36 (CNN-16 vs CNN-32) — far above what independent models with the
+same error rates would give (coupling 514× to 1,386×, because the marginal rates
+are tiny), but still mostly disjoint in absolute terms.
+
+**Recall by slick size reverses the expected ordering.** Binned by how many
+debris pixels the patch holds:
+
+| Slick size | Debris px | Patches | RF | CNN-16 | CNN-32 | U-Net |
+|---|---|---|---|---|---|---|
+| 1–5 px | 203 | 86 | 77.8% | **95.6%** | **96.1%** | 88.7% |
+| 6–20 px | 124 | 13 | 82.3% | 90.3% | 92.7% | 86.3% |
+| 21–50 px | 54 | 2 | **100.0%** | 74.1% | 81.5% | **100.0%** |
+
+Context helps most where there is least of it to use — isolated debris pixels,
+which are 53% of the test split's debris — and the window CNNs give that gain
+back on the largest slicks. (The 21–50 bin is two patches; do not over-read it.)
+
+**Reading: context redistributes errors rather than removing them.** The window
+CNNs fix most of the RF's Ship, Wakes and Foam confusions and lift small-slick
+recall by ~18 points; in exchange they acquire the Mixed Water confusion and
+lose ground on large slicks. The net is zero to within the benchmark's
+resolution, which is what the flat curve records. Per-scene F1 swings far wider
+than any model difference — on `19-9-18_16PDC` the RF scores 0.276 against
+CNN-32's 0.930, and on `16-2-18_16PEC` the RF scores 0.941 against CNN-16's
+0.476 — so the aggregate ranking is an average over scene-level reversals, not a
+stable ordering.
 
 ### Feature ablation (RQ2)
 
