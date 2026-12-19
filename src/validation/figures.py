@@ -1,7 +1,7 @@
 """
 Thesis figures for the RF vs. U-Net comparison.
 
-Generates four static figures into ``test/data/outputs/figures/``:
+Generates six static figures into ``test/data/outputs/figures/``:
 
     fig_feature_importance.png  - Random Forest feature importances (which bands
                                   / indices drive the pixel-wise classifier).
@@ -11,6 +11,10 @@ Generates four static figures into ``test/data/outputs/figures/``:
                                   test patches with the most debris.
     fig_training_curve.png      - U-Net training loss and validation F1 per epoch
                                   (two stacked panels; requires unet_history.csv).
+    fig_pipeline.png            - schematic of the shared pipeline and the point
+                                  at which the three models diverge (thesis 4.1).
+    fig_window_cnn.png          - schematic of the window CNN, showing the
+                                  centre-pixel label (thesis 7.1).
 
 Colours use the Okabe-Ito colourblind-safe palette. Debris is drawn in the same
 vermillion across every panel so identity is never colour-alone-ambiguous.
@@ -30,6 +34,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from matplotlib.colors import ListedColormap
+from matplotlib.patches import FancyBboxPatch, Rectangle
 from sklearn.metrics import average_precision_score, precision_recall_curve
 from torch.utils.data import DataLoader
 
@@ -276,6 +281,193 @@ def fig_training_curve(path: str) -> None:
     print(f"saved {path}")
 
 
+
+# --------------------------------------------------------------------------- #
+# Figure 5: pipeline schematic (thesis Figure 4.1)
+# --------------------------------------------------------------------------- #
+BOX_FILL = {"data": "#DCEBF5", "model": "#DDF0E8", "eval": "#FBEBD2"}
+BOX_EDGE = {"data": OI_BLUE, "model": OI_GREEN, "eval": OI_ORANGE}
+
+
+def _box(ax, x, y, w, h, title, sub=None, kind="data", title_size=10):
+    """Rounded box with a bold title and an optional smaller second line."""
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y), w, h,
+            boxstyle="round,pad=0,rounding_size=1.6",
+            facecolor=BOX_FILL[kind], edgecolor=BOX_EDGE[kind], linewidth=1.4,
+        )
+    )
+    cx = x + w / 2
+    if sub is None:
+        ax.text(cx, y + h / 2, title, ha="center", va="center",
+                fontsize=title_size, color=INK, fontweight="bold")
+    else:
+        ax.text(cx, y + h * 0.62, title, ha="center", va="center",
+                fontsize=title_size, color=INK, fontweight="bold")
+        ax.text(cx, y + h * 0.27, sub, ha="center", va="center",
+                fontsize=title_size - 2, color="#555555")
+
+
+def _arrow(ax, x1, y1, x2, y2, colour="#888888"):
+    ax.annotate("", xy=(x2, y2), xytext=(x1, y1),
+                arrowprops=dict(arrowstyle="-|>", color=colour, linewidth=1.3,
+                                shrinkA=0, shrinkB=0))
+
+
+def fig_pipeline(path: str) -> None:
+    """Thesis Figure 4.1 \u2014 the shared pipeline and where the models diverge."""
+    fig, ax = plt.subplots(figsize=(8.4, 5.0))
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    ax.axis("off")
+    note = dict(ha="center", fontsize=8.5, color="#777777", style="italic",
+                bbox=dict(facecolor="white", edgecolor="none", pad=1.5))
+
+    # Row 1: the shared data path
+    for i, (title, sub) in enumerate([
+            ("Sentinel-2 imagery", "MARIDA, 1,381 patches"),
+            ("Preprocessing", "stack, normalise, augment"),
+            ("Patch preparation", "256 \u00d7 256, train split only")]):
+        _box(ax, 4 + i * 32.5, 82, 27, 13, title, sub, "data")
+        if i < 2:
+            _arrow(ax, 31.6 + i * 32.5, 88.5, 35.3 + i * 32.5, 88.5)
+
+    # fan out to the three models
+    ax.plot([50, 50], [82, 75], color="#888888", linewidth=1.3, zorder=1)
+    ax.plot([18, 82], [75, 75], color="#888888", linewidth=1.3, zorder=1)
+    for cx in (18, 50, 82):
+        _arrow(ax, cx, 75, cx, 68.5)
+    ax.text(50, 78.6, "identical data for every model", va="center",
+            zorder=3, **note)
+
+    # Row 2: the three models, labelled by receptive field
+    for (title, sub), cx in zip(
+            [("Random Forest", "1 pixel"),
+             ("Window CNN", "16 and 32 pixels"),
+             ("U-Net", "256 pixels")], (18, 50, 82)):
+        _box(ax, cx - 14, 52, 28, 16, title, sub, "model")
+
+    # converge on the evaluation box
+    for cx in (18, 50, 82):
+        ax.plot([cx, cx], [52, 41], color="#888888", linewidth=1.3, zorder=1)
+    ax.plot([18, 82], [41, 41], color="#888888", linewidth=1.3, zorder=1)
+    ax.plot([28.5, 28.5], [41, 36], color="#888888", linewidth=1.3, zorder=1)
+    _arrow(ax, 28.5, 36, 28.5, 33.5)
+    ax.text(50, 46.5, "receptive field \u2014 the only quantity varied", va="center",
+            zorder=3, **note)
+
+    # Row 3: evaluation
+    _box(ax, 12, 19, 33, 14, "Evaluation", "same metrics, same pixels", "eval")
+    _box(ax, 55, 19, 33, 14, "Model comparison", "context curve, Section 9.3",
+         "eval")
+    _arrow(ax, 45.4, 26, 54.6, 26)
+
+    for y, line in ((10.5, "Every model is scored on the same 194,863 annotated "
+                           "test pixels at the same threshold,"),
+                    (5.5, "so that any difference between them is attributable "
+                          "to receptive field alone.")):
+        ax.text(50, y, line, ha="center", va="center", fontsize=8.5,
+                color="#666666")
+
+    fig.tight_layout(pad=0.4)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"saved {path}")
+
+
+# --------------------------------------------------------------------------- #
+# Figure 6: window CNN schematic (thesis Figure 7.1)
+# --------------------------------------------------------------------------- #
+def fig_window_cnn(path: str) -> None:
+    """Thesis Figure 7.1 \u2014 the centre-pixel formulation and the layer stack."""
+    w_in, h_in = 9.0, 5.2
+    fig, ax = plt.subplots(figsize=(w_in, h_in))
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    ax.axis("off")
+
+    # --- the window, with its one centre pixel marked ---------------------- #
+    # cells are drawn square: the axes are 0-100 on both sides but the figure
+    # is not, so the y side must be scaled by the aspect ratio.
+    n = 7                                  # odd, so a true centre exists
+    sx = 2.3
+    sy = sx * w_in / h_in
+    x0, y0 = 6.0, 66.0
+    mid = n // 2
+    for r in range(n):
+        for c in range(n):
+            centre = (r == mid and c == mid)
+            ax.add_patch(Rectangle(
+                (x0 + c * sx, y0 + r * sy), sx, sy,
+                facecolor=OI_VERMILLION if centre else "#E8EEF2",
+                edgecolor="#FFFFFF", linewidth=1.0))
+    cx, cy = x0 + n * sx / 2, y0 + n * sy / 2
+    ax.text(cx, y0 + n * sy + 1.6, "W \u00d7 W window", ha="center", va="bottom",
+            fontsize=9.5, color=INK, fontweight="bold")
+    ax.text(cx, 62.5, "7 bands", ha="center", va="center", fontsize=8.5,
+            color="#555555")
+    ax.text(cx, 58.0, "the shaded centre pixel", ha="center", va="center",
+            fontsize=8.5, color=OI_VERMILLION)
+    ax.text(cx, 54.2, "carries the label", ha="center", va="center",
+            fontsize=8.5, color=OI_VERMILLION)
+
+    _arrow(ax, x0 + n * sx + 1.5, cy, 35.5, cy)
+
+    # --- convolutional trunk ----------------------------------------------- #
+    x = 37.0
+    for title, sub in [("Conv 3 \u00d7 3, 32", "BN + ReLU + MaxPool"),
+                       ("Conv 3 \u00d7 3, 64", "BN + ReLU + MaxPool"),
+                       ("Conv 3 \u00d7 3, 128", "BN + ReLU")]:
+        _box(ax, x, 72, 17, 16, title, sub, "model", title_size=9)
+        x += 17
+        if x < 90:
+            _arrow(ax, x, 80, x + 4, 80)
+            x += 4
+
+    ax.text(62.5, 69.0, "feature map 128 \u00d7 (W/4) \u00d7 (W/4)",
+            ha="center", va="top", fontsize=8.5, color="#666666")
+
+    # --- connector down to the dense head ---------------------------------- #
+    for seg in (([96, 96], [72, 48]), ([96, 5], [48, 48]), ([5, 5], [48, 29])):
+        ax.plot(*seg, color="#888888", linewidth=1.3, zorder=1)
+    _arrow(ax, 5, 29, 9.5, 29)
+
+    ax.text(52, 42.0, "flatten, not global pooling: pooling is "
+                      "translation-invariant, so a detection in the corner",
+            ha="center", va="center", fontsize=8.5, color="#666666",
+            style="italic")
+    ax.text(52, 37.5, "would count exactly as hard as one at the centre",
+            ha="center", va="center", fontsize=8.5, color="#666666",
+            style="italic")
+
+    # --- the dense head ----------------------------------------------------- #
+    x = 10.0
+    for title, sub in [("Flatten", "2,048 / 8,192"), ("Dense 128", "ReLU"),
+                       ("Dropout 0.3", None), ("Dense 1", "one logit")]:
+        _box(ax, x, 22, 15, 14, title, sub, "eval", title_size=9)
+        x += 15
+        if title != "Dense 1":
+            _arrow(ax, x, 29, x + 4, 29)
+            x += 4
+
+    _arrow(ax, 82, 29, 87, 29)
+    ax.text(88, 29, "P(debris)", ha="left", va="center", fontsize=9,
+            color=INK, fontweight="bold")
+
+    for y, line in ((12, "357,025 parameters at W = 16 and 1,143,457 at W = 32, "
+                         "against the U-Net's 17 million."),
+                    (6.5, "No softmax: the loss applies its own normalisation, "
+                          "so the model returns a raw logit.")):
+        ax.text(50, y, line, ha="center", va="center", fontsize=8.5,
+                color="#666666")
+
+    fig.tight_layout(pad=0.4)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"saved {path}")
+
+
 def main():
     os.makedirs(FIG_DIR, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -284,6 +476,8 @@ def main():
     fig_pr_curve(os.path.join(FIG_DIR, "fig_pr_curve.png"), device)
     fig_qualitative(os.path.join(FIG_DIR, "fig_qualitative.png"), device)
     fig_training_curve(os.path.join(FIG_DIR, "fig_training_curve.png"))
+    fig_pipeline(os.path.join(FIG_DIR, "fig_pipeline.png"))
+    fig_window_cnn(os.path.join(FIG_DIR, "fig_window_cnn.png"))
     print(f"\nFigures written to: {FIG_DIR}")
 
 
