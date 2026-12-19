@@ -58,14 +58,16 @@ marine-plastic-detection/
 │   │   ├── bootstrap.py         # Patch-level bootstrap CIs + paired model contrast
 │   │   ├── power_analysis.py    # Minimum detectable effect + effective sample size
 │   │   ├── error_analysis.py    # FP by true class, error overlap, per-scene F1
-│   │   └── figures.py           # Thesis figures — run AFTER evaluate_unet
+│   │   ├── target_geometry.py   # Component sizes, interior fraction, context dilution
+│   │   ├── pca_ablation.py      # Does variance-optimal band compression keep the signal?
+│   │   └── figures.py           # The nine thesis figures — run AFTER evaluate_unet
 │   └── inference/
 │       ├── export_predictions.py       # Export RF GeoTIFFs for QGIS
 │       └── export_predictions_unet.py  # Export U-Net GeoTIFFs for QGIS
 │
 ├── docs/
 │   └── mados_audit.md   # Why the MADOS benchmark was audited but not adopted
-├── tests/               # pytest suite (window augmentation correctness)
+├── tests/               # pytest suite (79 tests: losses, geometry, PCA, power, errors)
 ├── pytest.ini           # testpaths = tests  (NOT test/, the artifacts dir)
 ├── test/data/           # Run artifacts (gitignored): model/, val/, outputs/
 ├── configs/             # YAML / JSON config files (future use)
@@ -418,7 +420,7 @@ class instead of collapsing it to a binary target. The pixel table is cached to
 
 **Water is not the problem.** Of the four largest negative classes —
 Sediment-Laden Water (93,037 px), Clouds (32,843), Turbid Water (32,226),
-Marine Water (23,443) — every model's false-positive rate is at or below 0.03%.
+Marine Water (23,443) — every model's false-positive rate is at or below 0.034%.
 The 510:1 imbalance is real but it is not where the errors live.
 
 **Two tiny classes own the error budget.** False-positive rate within each class:
@@ -466,6 +468,61 @@ than any model difference — on `19-9-18_16PDC` the RF scores 0.276 against
 CNN-32's 0.930, and on `16-2-18_16PEC` the RF scores 0.941 against CNN-16's
 0.476 — so the aggregate ranking is an average over scene-level reversals, not a
 stable ordering.
+
+### The targets have no spatial extent (geometry)
+
+```bash
+python -m src.validation.target_geometry
+```
+
+The error analysis says context redistributes errors; this says why it cannot
+do better. Connected components of the debris mask, under 4-connectivity:
+
+| Split | Debris px | Components | Largest | Median | Interior px |
+|---|---|---|---|---|---|
+| train | 1,943 | 740 | 63 | 2 | 65 (3.3%) |
+| val | 1,075 | 449 | 31 | 2 | 33 (3.1%) |
+| **test** | **381** | **236** | **8** | **1** | **0 (0.0%)** |
+
+On the test split, eroding the debris mask by one pixel erases it: every
+annotated debris pixel is a boundary pixel. 137 components are a single pixel,
+and components of two pixels or fewer hold 76% of all debris pixels. There is
+no morphology to learn — a one-pixel object has no texture, no elongation and
+no characteristic scale — so a wider receptive field can only describe the
+surroundings, never the target. The same run measures the dilution that buys:
+the median debris pixel is **1 part in 128** of a 16-px window, 1 in 341 at
+32 px, and 1 in 16,384 of the U-Net's 256-px patch.
+
+Note the units differ from `error_analysis.recall_by_slick_size`, which bins on
+debris pixels **per patch** — a much larger quantity than a component size.
+
+### Variance is not discriminability (PCA)
+
+```bash
+python -m src.validation.pca_ablation
+```
+
+Tests the recurring proposal to compress the 7 bands to 3 with PCA and feed a
+network pretrained on colour imagery. The first three components hold **99.62%**
+of the variance and **5.06%** of the FDI direction, which lives almost entirely
+in PC5 — the component carrying 0.052% of the variance. Random Forest debris F1
+on the test split:
+
+| Feature set | F1 |
+|---|---|
+| 7 raw bands | 0.692 |
+| 3 principal components | **0.272** |
+| 3 PCs + FDI | 0.719 |
+| 3 PCs + FDI + NDVI | 0.731 |
+| 7 PCs (full-rank rotation) | 0.672 |
+
+A compression that keeps 99.6% of the variance destroys debris detectability,
+and restoring one physics-derived channel recovers all of it. Two cautions: the
+scores use the baseline RF configuration rather than the tuned one, so they sit
+below the headline figures and are comparable only with each other; and the
+full-rank rotation discards nothing yet still costs 0.020 F1, which measures
+the forest's sensitivity to rotation — trees split on axis-aligned thresholds
+and are not rotation-invariant, unlike a linear model.
 
 ### Feature ablation (RQ2)
 
