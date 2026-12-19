@@ -253,7 +253,8 @@ times tighter (`rf_seed_sweep.json`).
 **The two models finish level, and the RF is far more stable.** On F1 and IoU the
 gap is smaller than the U-Net's seed spread. What separates them is an
 *operating point*, not accuracy: the U-Net trades precision for recall (0.91 vs
-0.82, bought at 0.71 vs 0.81), and it does so in every run.
+0.82, bought at 0.71 vs 0.81). Its recall is above the RF's in every run; its
+precision is below the RF mean in four of five (seed 2 reaches 0.813 vs 0.808).
 
 ### Statistical comparison (patch-level bootstrap)
 
