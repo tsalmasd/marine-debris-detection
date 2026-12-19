@@ -119,12 +119,30 @@ def masked_bce(criterion, logits, target, valid):
 
 def soft_dice_loss(logits, target, valid, eps=1.0):
     """
-    Soft Dice loss over valid pixels only.
+    Soft Dice loss over valid pixels only, reduced per sample then averaged.
 
-    Dice is bounded in [0, 1] regardless of class imbalance, so (unlike a
-    heavily pos-weighted BCE) it cannot produce exploding gradients. It also
-    optimizes overlap directly, which aligns with the debris-class F1/IoU we
-    report. Combined with BCE it gives a stable, imbalance-robust objective.
+    What this term does on MARIDA is not what its name suggests. The behaviour
+    is reported in the thesis rather than fixed -- changing it would change the
+    model under comparison -- so it is documented here instead.
+
+    On a patch holding no debris ``tgt.sum()`` is zero, and with ``eps = 1`` the
+    term collapses to ``S / (S + 1)``, where ``S`` is the total predicted debris
+    probability in that patch. Its derivative is ``1 / (S + 1)**2``: 1.0 at
+    ``S = 0``, 0.028 at ``S = 5``, 0.00038 at ``S = 50``. The gradient is
+    largest where the patch is already clean and negligible where the model is
+    flooding it with false positives, which is backwards for this task.
+
+    Most MARIDA patches hold no debris, so that collapse dominates. On the
+    reference batch in ``NEXT_STEPS.md`` -- one patch with debris, seven without
+    -- 99.1% of this term comes from the patches with no overlap to optimise,
+    and the per-sample mean is 0.7357 against 0.1991 for the same batch pooled.
+    ``pos_weight`` does not compensate: it scales ``target == 1`` pixels and an
+    empty patch has none, so the distortion is *between* patches, not within
+    one, and two identical water pixels get different gradients depending on
+    whether their patch happens to contain debris.
+
+    Dice is bounded in [0, 1], but a bounded loss does not bound its gradients.
+    ``tests/test_losses.py`` pins every number above.
     """
     prob = torch.sigmoid(logits.squeeze(1)) * valid  # (N, H, W)
     tgt = target * valid
