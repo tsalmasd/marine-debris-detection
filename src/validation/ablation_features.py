@@ -15,9 +15,22 @@ Two controlled comparisons, both on the held-out test split (all valid pixels):
       contribution of the spectral indices.
 
   (2) Spatial context vs. spectral -- the best spectral model (RF, full features)
-      is compared with the U-Net (same spectral bands PLUS spatial context). The
-      U-Net row is read from its saved test-metrics file; the gap isolates the
-      contribution of spatial information.
+      is compared with the U-Net, whose row is read from its saved test-metrics
+      file. Two caveats apply, and this script can remove neither:
+
+        - The bands are NOT matched. This RF reads 7 bands plus NDVI and FDI;
+          the baseline U-Net checkpoint reads 6, without the red-edge B06 that
+          the FDI is built from. The gap therefore mixes spatial context with
+          band availability. The thesis reports the band-matched comparison
+          instead (Section 9.5), using the 7-band retrain.
+        - The U-Net row is ONE run, while the headline figures are means over
+          five seeds: 0.798 +/- 0.060 six-band, 0.826 +/- 0.045 band-matched.
+          That spread is wider than the effect being measured, so this row is
+          one draw and not a result. An earlier single run of 0.88 F1 reversed
+          the conclusion of this very table.
+
+      Read the gap as indicative. Section 9.5 of the thesis and the context
+      curve in Section 9.3 are the versions that support a claim.
 
 Run from the repository root (after training the RF and U-Net):
     python -m src.validation.ablation_features
@@ -116,9 +129,10 @@ def main():
     if os.path.exists(UNET_METRICS):
         with open(UNET_METRICS) as f:
             unet = json.load(f)["metrics"]
-        rq2b["U-Net (spectral + spatial)"] = unet
+        rq2b["U-Net (spectral + spatial, 6 bands, single run)"] = unet
         for name, m in rq2b.items():
-            print(f"{name:<32} F1={m['f1']:.4f}  IoU={m['iou']:.4f}")
+            print(f"{name:<48} F1={m['f1']:.4f}  IoU={m['iou']:.4f}")
+        print("  NB: the U-Net row is one seed on 6 bands, against a 7-band RF.")
         d_f1 = unet["f1"] - full_f1
         d_iou = unet["iou"] - rq2a["Bands + indices (full)"]["iou"]
         print(f"\nContribution of spatial context (RF -> U-Net): "
