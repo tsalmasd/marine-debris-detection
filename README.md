@@ -327,8 +327,9 @@ The Random Forest uses the red-edge band B06 and a modified FDI (adapted from
 Biermann et al., 2020, without the published factor of 10 on the interpolation
 term, so values are not comparable with published FDI values), with
 hyperparameters selected by cross-validation (best: `max_depth=None,
-min_samples_leaf=2, n_estimators=200`). It is fitted once from a fixed seed, so
-it contributes a single point rather than a distribution.
+min_samples_leaf=2, n_estimators=200`). With those hyperparameters frozen it
+is refitted over the same five seeds as the U-Net, and the table above reports
+the mean and standard deviation.
 
 Two caveats bound all of the above. Evaluation rests on those 381 debris pixels,
 so differences of a few hundredths of F1 are not measurable here. And MARIDA
