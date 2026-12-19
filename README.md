@@ -323,7 +323,9 @@ even at its oracle-best threshold it reaches F1 0.806 against the RF's 0.815.
 Threshold-free average precision is 0.815. So for this seed there is no
 threshold at which the U-Net dominates the baseline.
 
-The Random Forest uses the red-edge band B06 and the Biermann (2020) FDI, with
+The Random Forest uses the red-edge band B06 and a modified FDI (adapted from
+Biermann et al., 2020, without the published factor of 10 on the interpolation
+term, so values are not comparable with published FDI values), with
 hyperparameters selected by cross-validation (best: `max_depth=None,
 min_samples_leaf=2, n_estimators=200`). It is fitted once from a fixed seed, so
 it contributes a single point rather than a distribution.

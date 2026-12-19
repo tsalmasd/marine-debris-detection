@@ -1,7 +1,7 @@
 """
 Spectral indices computation for marine debris detection.
 
-Implements NDVI, FDI (Floating Debris Index), and NDWI from
+Implements NDVI, a modified FDI (Floating Debris Index), and NDWI from
 Sentinel-2 multispectral bands.
 """
 
@@ -27,7 +27,7 @@ def compute_ndvi(nir: np.ndarray, red: np.ndarray) -> np.ndarray:
 
 def compute_fdi(nir: np.ndarray, re2: np.ndarray, swir1: np.ndarray) -> np.ndarray:
     """
-    Floating Debris Index (FDI), Biermann et al. (2020).
+    Modified Floating Debris Index (FDI), adapted from Biermann et al. (2020).
 
     FDI = R_NIR - R'_NIR, where the baseline is linearly interpolated from the
     red-edge 2 (B06) reflectance towards SWIR1 (B11):
@@ -36,8 +36,13 @@ def compute_fdi(nir: np.ndarray, re2: np.ndarray, swir1: np.ndarray) -> np.ndarr
 
     The red-edge 2 band replaces the red band as the baseline anchor (more
     selective for floating macroplastic, less confounded by chlorophyll), while
-    the interpolation coefficient still uses the RED/NIR/SWIR1 wavelengths, per
-    the original formulation.
+    the interpolation coefficient still uses the RED/NIR/SWIR1 wavelengths, as
+    in the original formulation.
+
+    Modification: the published equation multiplies the interpolation term by a
+    further factor of 10, which is omitted here. The weight is therefore 0.187
+    instead of 1.87 and the baseline stays between the B06 and B11 reflectances.
+    Values are not comparable with published FDI values or thresholds.
 
     Args:
         nir:   NIR reflectance (B08).
