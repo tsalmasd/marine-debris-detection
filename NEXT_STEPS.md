@@ -5,10 +5,16 @@ of these look like obvious wins until you work through the numbers, and two of
 them turned out to be unnecessary once measured — so the derivations are kept
 here rather than only in someone's head.
 
-> **Status, 2026-09-30.** Reporting has been corrected and the statistical
-> comparison is done. Still open: the docstring and reporting fix-ups, the loss
-> unit tests, the loss experiment, and the third model. Any numbers elsewhere in
-> the repo dated before 2026-09-24 are superseded by the table below.
+> **Status, 2026-12-19.** All three models are done and the statistical
+> comparison, detectability analysis, error analysis, target geometry, PCA
+> ablation and MADOS audit are all written up (thesis §9.1–§9.11). The Step 1
+> fix-ups below are now **closed**: `tests/test_losses.py` exists (17 tests,
+> suite 79), the `soft_dice_loss` docstring describes the `S/(S+1)` collapse,
+> and `ablation_features.py` states the band mismatch and single-run caveat.
+> The loss experiment and the index channels were **cut** — see item 5 of the
+> order of work. What remains open is threshold selection, the full-scene
+> sanity check, and the writing. Any numbers elsewhere in the repo dated before
+> 2026-09-24 are superseded by the table below.
 
 Everything here needs the conda environment; the loss experiment and the third
 model also need a GPU.
@@ -252,7 +258,8 @@ Each of these costs real time and buys nothing defensible:
 
 ## Fix-ups first
 
-No GPU or data needed, and each can go in on its own.
+**All closed, 2026-12-19.** Kept here because the reasoning still explains
+why the code reads as it does. No GPU or data was needed for any of them.
 
 **Correct the Dice docstring** (`src/training/train_unet.py:58-72`). It claims
 Dice "cannot produce exploding gradients" — a bounded loss does not bound its

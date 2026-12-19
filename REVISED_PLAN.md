@@ -454,12 +454,26 @@ operating points; SegFormer, if a supervisor asks for it.
 
 ## 7. Progress checklist
 
-- [ ] Step 1 — fix-ups + `tests/test_losses.py` passing
-- [ ] Step 2 — `--bands` / `--augment` flags; bands in checkpoint; U-Net 7-band+aug sweep; new bootstrap
-- [ ] Step 3 — `custom_cnn.py`, `window_dataset.py`, `train_cnn.py`, `sweep_cnn.py`; W=16 and W=32 sweeps; bootstrap with 3 models
-- [ ] Step 4 — `--indices` flag; 9-channel sweeps; ablation table
-- [ ] Step 5 — `error_analysis.py`; FP-by-class figure; per-scene figure; worst-patch panel
-- [ ] Step 6 — swappable loss; batch Dice; 5 runs; decision recorded
-- [ ] Step 7 — `select_threshold()` (optional)
-- [ ] README updated: three-model table, corrected claims, new commands
-- [ ] Thesis text updated in the same pass as the README (as before)
+*Updated 2026-12-19.*
+
+- [x] Step 1 — fix-ups + `tests/test_losses.py` passing (17 tests; suite now 79)
+- [x] Step 2 — `--bands` / `--augment` flags; bands in checkpoint; U-Net 7-band+aug sweep; new bootstrap
+- [x] Step 3 — `custom_cnn.py`, `window_dataset.py`, `train_cnn.py`, `sweep_cnn.py`; W=16 and W=32 sweeps; bootstrap with 4 models
+- [x] ~~Step 4 — `--indices` flag; 9-channel sweeps; ablation table~~ — **cut
+      2026-12-02.** The MDE is 0.082 F1 against a 0.023 spread, so no index
+      channel could produce a reportable difference. Recorded in the thesis as
+      a scope decision, not as unfinished work.
+- [x] Step 5 — `error_analysis.py`; written up as thesis §9.7
+- [x] ~~Step 6 — swappable loss; batch Dice; 5 runs~~ — **cut 2026-12-02**, same
+      reason. The `S/(S+1)` collapse is derived analytically instead and pinned
+      by `tests/test_losses.py`; the docstring at `train_unet.py` now describes
+      it.
+- [ ] Step 7 — `select_threshold()` (optional; `threshold.py` still says
+      "deliberately unimplemented" — every reported number assumes 0.5)
+- [x] README updated: four-model table, corrected claims, new commands
+- [x] Thesis text updated in the same pass as the README (as before)
+
+**Work done after this plan was written**, and not anticipated by it:
+`power_analysis.py` (the detectability result the two cuts rest on),
+`target_geometry.py`, `pca_ablation.py`, the MADOS audit, and the nine thesis
+figures in `figures.py`. Thesis sections §9.7–§9.11 and §10.1 cover all of it.
