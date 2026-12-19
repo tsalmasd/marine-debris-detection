@@ -1,7 +1,7 @@
 """
 Thesis figures for the RF vs. U-Net comparison.
 
-Generates six static figures into ``test/data/outputs/figures/``:
+Generates nine static figures into ``test/data/outputs/figures/``:
 
     fig_feature_importance.png  - Random Forest feature importances (which bands
                                   / indices drive the pixel-wise classifier).
@@ -15,6 +15,12 @@ Generates six static figures into ``test/data/outputs/figures/``:
                                   at which the three models diverge (thesis 4.1).
     fig_window_cnn.png          - schematic of the window CNN, showing the
                                   centre-pixel label (thesis 7.1).
+    fig_context_dilution.png    - debris share of the window against receptive
+                                  field (thesis 9.4).
+    fig_variance_vs_signal.png  - PCA variance against alignment with the FDI
+                                  direction (thesis 9.5).
+    fig_detectability.png       - minimum detectable F1 difference against
+                                  test-split size (thesis 9.6).
 
 Colours use the Okabe-Ito colourblind-safe palette. Debris is drawn in the same
 vermillion across every panel so identity is never colour-alone-ambiguous.
@@ -24,6 +30,7 @@ Run from the repository root (after training/evaluating both models):
 """
 
 import csv
+import json
 import os
 
 import matplotlib
@@ -468,6 +475,188 @@ def fig_window_cnn(path: str) -> None:
     print(f"saved {path}")
 
 
+
+# --------------------------------------------------------------------------- #
+# Figure 7: receptive-field dilution (thesis Figure 9.4)
+# --------------------------------------------------------------------------- #
+def fig_context_dilution(path: str) -> None:
+    """Thesis Figure 9.4 - how fast a debris pixel is diluted by its window."""
+    src = os.path.join(OUTPUT_DIR, "target_geometry.json")
+    if not os.path.exists(src):
+        print(f"(skip dilution: {src} not found -- run target_geometry first)")
+        return
+    with open(src) as f:
+        geo = json.load(f)
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.6))
+    styles = {"test": (OI_VERMILLION, 2.4, "o", 1.0),
+              "train": (OI_BLUE, 1.5, "s", 0.55),
+              "val": (OI_GREEN, 1.5, "^", 0.55)}
+    for split in ("train", "val", "test"):
+        cd = geo["splits"][split]["context_dilution"]
+        ws = sorted(int(k) for k in cd)
+        ys = [cd[str(w)]["median"] for w in ws]
+        colour, lw, marker, alpha = styles[split]
+        ax.plot(ws, ys, color=colour, linewidth=lw, marker=marker,
+                markersize=6 if split == "test" else 4.5, alpha=alpha,
+                label=f"{split} split", zorder=3 if split == "test" else 2)
+
+    # pure-geometry reference: a fixed-size target diluted as 1 / window area
+    ref = [1 / (w ** 2) for w in ws]
+    ax.plot(ws, ref, color="#999999", linewidth=1.2, linestyle=":",
+            label="a single pixel, diluted as $1/W^2$", zorder=1)
+
+    cd = geo["splits"]["test"]["context_dilution"]
+    summary = "test split, median debris share:\n" + "\n".join(
+        f"   W = {w:<4} 1 part in {cd[str(w)]['one_part_in']:,.0f}"
+        for w in (16, 32, 256))
+    ax.text(0.975, 0.95, summary, transform=ax.transAxes, ha="right",
+            va="top", fontsize=8.5, color=OI_VERMILLION, linespacing=1.5)
+
+    ax.set_xscale("log", base=2)
+    ax.set_yscale("log")
+    ax.set_xticks(ws)
+    ax.set_xticklabels([f"{w}\n({n})" for w, n in
+                        zip(ws, ("RF", "CNN-16", "CNN-32", "U-Net"))])
+    ax.set_xlabel("receptive field W (pixels)")
+    ax.set_ylabel("median debris share of the W × W window")
+    ax.set_title("What a wider receptive field actually contains",
+                 color=INK, fontweight="bold")
+    ax.legend(fontsize=8.5, frameon=False, loc="lower left")
+    _style(ax)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"saved {path}")
+
+
+# --------------------------------------------------------------------------- #
+# Figure 8: variance against discriminability (thesis Figure 9.5)
+# --------------------------------------------------------------------------- #
+def fig_variance_vs_signal(path: str) -> None:
+    """Thesis Figure 9.5 - the variance ranking is not the signal ranking."""
+    src = os.path.join(OUTPUT_DIR, "pca_ablation.json")
+    if not os.path.exists(src):
+        print(f"(skip variance figure: {src} not found -- run pca_ablation)")
+        return
+    with open(src) as f:
+        pca = json.load(f)
+
+    evr = pca["explained_variance_ratio"]
+    per = pca["fdi_retention"]["per_component"]
+    comps = [e["component"] for e in per]
+    cos = [e["abs_cosine"] for e in per]
+    k = pca["n_components"]
+    best = int(np.argmax(cos))
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(7.2, 5.8), sharex=True)
+
+    bars = ax1.bar(comps, [100 * v for v in evr], color=OI_BLUE, width=0.6)
+    bars[best].set_color(OI_VERMILLION)
+    ax1.set_yscale("log")
+    ax1.set_ylabel("explained variance (%)")
+    ax1.set_title("Variance is not discriminability", color=INK,
+                  fontweight="bold")
+    for c, v in zip(comps, evr):
+        ax1.annotate(f"{100 * v:.3g}", xy=(c, 100 * v), xytext=(0, 4),
+                     textcoords="offset points", ha="center", fontsize=8,
+                     color="#555555")
+    ax1.axvspan(0.4, k + 0.5, color="#BBBBBB", alpha=0.18, zorder=0)
+    ax1.annotate(f"first {k} components:\n"
+                 f"{100 * pca['fdi_retention']['variance_retained']:.2f}% "
+                 "of the variance",
+                 xy=(2, 2), xytext=(4.4, 6), fontsize=8.5, color="#555555",
+                 arrowprops=dict(arrowstyle="-|>", color="#999999",
+                                 linewidth=1.1))
+    _style(ax1)
+
+    bars2 = ax2.bar(comps, cos, color=OI_BLUE, width=0.6)
+    bars2[best].set_color(OI_VERMILLION)
+    ax2.set_ylim(0, 1.05)
+    ax2.set_ylabel("alignment with the FDI direction  |cos|")
+    ax2.set_xlabel("principal component")
+    ax2.set_xticks(comps)
+    ax2.axvspan(0.4, k + 0.5, color="#BBBBBB", alpha=0.18, zorder=0)
+    ax2.annotate(f"the FDI direction lives in PC{comps[best]},\n"
+                 f"which holds {100 * evr[best]:.3f}% of the variance",
+                 xy=(comps[best] - 0.33, cos[best]), xytext=(2.15, 0.50),
+                 ha="center", va="center", fontsize=8.5, color=OI_VERMILLION,
+                 arrowprops=dict(arrowstyle="-|>", color=OI_VERMILLION,
+                                 linewidth=1.1, shrinkB=3,
+                                 connectionstyle="arc3,rad=-0.15"))
+    ax2.annotate(f"retained by the first {k}: "
+                 f"{100 * pca['fdi_retention']['retained_fraction']:.2f}%",
+                 xy=(2, 0.90), ha="center", fontsize=8.5, color="#555555")
+    _style(ax2)
+
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"saved {path}")
+
+
+# --------------------------------------------------------------------------- #
+# Figure 9: detectability against benchmark size (thesis Figure 9.6)
+# --------------------------------------------------------------------------- #
+def fig_detectability(path: str) -> None:
+    """Thesis Figure 9.6 - the benchmark size a resolvable answer would need."""
+    src = os.path.join(OUTPUT_DIR, "power_analysis.json")
+    if not os.path.exists(src):
+        print(f"(skip detectability: {src} not found -- run power_analysis)")
+        return
+    with open(src) as f:
+        pw = json.load(f)
+
+    z = pw["z_alpha_two_sided_95"] + pw["z_power_80"]
+    pts = pw["scaling_curve"]["points"]
+    ns = [p["n_patches"] for p in pts]
+    mde = [z * p["mean_se"]["f1"] for p in pts]
+    target = pw["required_scaling"]["f1"]["target_delta"]
+    mult = pw["required_scaling"]["f1"]["patches_multiplier_mean"]
+    n0 = pw["n_patches"]
+    mde0 = z * next(p["mean_se"]["f1"] for p in pts if p["n_patches"] == n0)
+    needed = n0 * mult
+
+    fig, ax = plt.subplots(figsize=(7.4, 4.8))
+
+    # the inverse-square-root extrapolation the requirement is computed from
+    grid = np.logspace(np.log10(70), np.log10(6500), 200)
+    ax.plot(grid, mde0 * (grid / n0) ** -0.5, color="#BBBBBB", linewidth=1.2,
+            linestyle=":", zorder=1,
+            label="extrapolated as $n^{-1/2}$ (measured −0.506)")
+    ax.plot(ns, mde, color=OI_BLUE, linewidth=2.2, marker="o", markersize=6,
+            zorder=3, label="measured, by resampling the test patches")
+
+    ax.axhline(target, color=OI_VERMILLION, linewidth=1.6, linestyle="--",
+               zorder=2)
+    ax.annotate(f"largest difference between the four models: {target:.3f} F1",
+                xy=(95, target), xytext=(0, 6), textcoords="offset points",
+                fontsize=8.5, color=OI_VERMILLION)
+
+    for n, label, colour in ((n0, f"MARIDA\n{n0} patches", OI_BLUE),
+                             (728, "MADOS\n728 crops", OI_GREEN),
+                             (needed, f"needed\n{needed:,.0f} patches",
+                              OI_ORANGE)):
+        y = mde0 * (n / n0) ** -0.5
+        ax.plot([n], [y], marker="D", markersize=7, color=colour, zorder=4)
+        ax.annotate(f"{label}\nMDE {y:.3f}", xy=(n, y), xytext=(6, 14),
+                    textcoords="offset points", fontsize=8.5, color=colour)
+
+    ax.set_xscale("log")
+    ax.set_xlim(70, 7000)
+    ax.set_ylim(0, 0.185)
+    ax.set_xlabel("test-split size (patches)")
+    ax.set_ylabel("minimum detectable difference in F1\n(80% power, two-sided 5%)")
+    ax.set_title("What this benchmark could resolve", color=INK,
+                 fontweight="bold")
+    ax.legend(fontsize=8.5, frameon=False, loc="upper right")
+    _style(ax)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"saved {path}")
+
+
 def main():
     os.makedirs(FIG_DIR, exist_ok=True)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -478,6 +667,9 @@ def main():
     fig_training_curve(os.path.join(FIG_DIR, "fig_training_curve.png"))
     fig_pipeline(os.path.join(FIG_DIR, "fig_pipeline.png"))
     fig_window_cnn(os.path.join(FIG_DIR, "fig_window_cnn.png"))
+    fig_context_dilution(os.path.join(FIG_DIR, "fig_context_dilution.png"))
+    fig_variance_vs_signal(os.path.join(FIG_DIR, "fig_variance_vs_signal.png"))
+    fig_detectability(os.path.join(FIG_DIR, "fig_detectability.png"))
     print(f"\nFigures written to: {FIG_DIR}")
 
 
