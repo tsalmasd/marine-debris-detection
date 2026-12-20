@@ -54,7 +54,7 @@ marine-plastic-detection/
 │   │   ├── evaluate_unet.py     # U-Net test-set evaluation entrypoint
 │   │   ├── evaluate_cnn.py      # Window CNN test-set evaluation entrypoint
 │   │   ├── ablation_features.py # RQ2 feature ablation (bands vs indices vs spatial)
-│   │   ├── threshold.py         # Decision-threshold sweep on val (selection TODO)
+│   │   ├── threshold.py         # Decision-threshold selection on val, all 4 models
 │   │   ├── bootstrap.py         # Patch-level bootstrap CIs + paired model contrast
 │   │   ├── power_analysis.py    # Minimum detectable effect + effective sample size
 │   │   ├── error_analysis.py    # FP by true class, error overlap, per-scene F1
@@ -523,6 +523,59 @@ below the headline figures and are comparable only with each other; and the
 full-rank rotation discards nothing yet still costs 0.020 F1, which measures
 the forest's sensitivity to rotation — trees split on axis-aligned thresholds
 and are not rotation-invariant, unlike a linear model.
+
+### The decision threshold changes nothing measurable
+
+```bash
+python -m src.validation.threshold --model unet --apply-to-test
+python -m src.validation.threshold --model rf --criterion recall_constrained --min-recall 0.92
+```
+
+Every reported number uses a hard cut of 0.5, which is not obviously right: the
+`pos_weight` and Dice terms de-calibrate the output, so `sigmoid(logit)` is not a
+posterior, and the reported objective is F1 / IoU rather than 0-1 loss. The cut
+was therefore selected properly — maximum IoU on the **validation** split,
+frozen, then applied once to test — for all four models rather than one, since a
+threshold chosen for one model says nothing about another.
+
+| Model | cut chosen on val | test F1 @ 0.5 | test F1 @ frozen | ΔF1 | seed spread |
+|---|---|---|---|---|---|
+| Random Forest | 0.46 | 0.8145 | 0.8090 | **−0.0055** | ±0.0031 |
+| U-Net | 0.23 | 0.7939 | 0.7965 | +0.0026 | ±0.0602 |
+| CNN W=16 | 0.56 | 0.8429 | 0.8456 | +0.0027 | ±0.0218 |
+| CNN W=32 | 0.56 | 0.8359 | 0.8431 | +0.0072 | ±0.0093 |
+
+**Tuning the threshold does not change the ranking and barely moves the scores.**
+Every shift is an order of magnitude below the 0.082 minimum detectable
+difference established by the power analysis, so none of them is resolvable on a
+test split holding 381 debris pixels. The sign is not even consistent: three
+models gain and the Random Forest loses. For the U-Net and the two window CNNs
+the shift sits inside the seed-to-seed spread of the same model, so it is not
+distinguishable from retraining noise.
+
+The Random Forest is the exception worth stating plainly. It is by far the most
+stable model across seeds (±0.0031), and its loss of 0.0055 F1 *exceeds* that
+spread — so for the strongest model in the comparison, a threshold selected
+honestly on validation measurably **hurts** on test. That is the cost of a
+val/test distribution shift, not a bug in the selection.
+
+0.5 therefore stays the headline for every model, and the frozen cuts are
+reported as a secondary operating point only. Two further notes:
+
+- **Validation is now doing three jobs** — early stopping, cross-seed checkpoint
+  promotion, and threshold selection. Test is uncontaminated, but validation
+  metrics *at the tuned cut* are not a generalisation estimate and are never
+  quoted as one.
+- **A 0.95 recall floor is unreachable.** `--criterion recall_constrained` is
+  implemented and requires an explicit `--min-recall`, but the U-Net tops out at
+  0.9386 validation recall at *any* cut, so roughly 6% of debris pixels are never
+  recovered however the threshold is set. That is consistent with the geometry
+  result above: the targets have no interior, so the pixels lost are boundary
+  pixels no cut can reach.
+
+Each run reproduces its model's published 0.5 metrics exactly (RF 0.8145, U-Net
+0.7939, CNN-16 0.8429, CNN-32 0.8359), which is what makes the frozen-cut row
+comparable with it.
 
 ### Feature ablation (RQ2)
 

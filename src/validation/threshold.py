@@ -27,8 +27,21 @@ the tuned threshold* are not a generalisation estimate and must never be reporte
 as one. Only the frozen-threshold test metrics are quotable.
 
 Run from the repository root:
-    python -m src.validation.threshold                 # sweep on val, print table
-    python -m src.validation.threshold --split test    # inspect only; do NOT select here
+    # select on val, freeze, and report the frozen cut on test
+    python -m src.validation.threshold --model unet --apply-to-test
+    python -m src.validation.threshold --model rf
+    python -m src.validation.threshold --model cnn --checkpoint test/data/model/cnn_w32.pt
+
+    # highest precision subject to a recall floor, instead of max IoU
+    python -m src.validation.threshold --criterion recall_constrained --min-recall 0.92
+
+    # inspect only; selecting here would be leakage, and the CLI refuses to
+    python -m src.validation.threshold --split test
+
+Outcome (2026-12-20): the selected cuts are 0.46 (RF), 0.23 (U-Net) and 0.56
+(both window CNNs), and they move test F1 by -0.0055 to +0.0072 -- an order of
+magnitude below the 0.082 minimum detectable difference, with inconsistent sign.
+0.5 stays the headline for every model; see the README section.
 """
 
 from __future__ import annotations

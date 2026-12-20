@@ -12,8 +12,10 @@ here rather than only in someone's head.
 > suite 79), the `soft_dice_loss` docstring describes the `S/(S+1)` collapse,
 > and `ablation_features.py` states the band mismatch and single-run caveat.
 > The loss experiment and the index channels were **cut** — see item 5 of the
-> order of work. What remains open is threshold selection, the full-scene
-> sanity check, and the writing. Any numbers elsewhere in the repo dated before
+> order of work. Threshold selection is **done (2026-12-20)**: chosen on
+> validation for all four models, frozen, applied once to test, and it moves no
+> score by more than 0.0072 F1. What remains open is the full-scene sanity check
+> and the writing. Any numbers elsewhere in the repo dated before
 > 2026-09-24 are superseded by the table below.
 
 Everything here needs the conda environment; the loss experiment and the third
@@ -286,6 +288,13 @@ batch size 1; a mixed batch reproduces the numbers above (0.7357 and 0.1991); an
 `sweep_thresholds` finds a known maximum-IoU cut on a hand-built array. These
 need to exist before any ablation number can be trusted.
 
+Done 2026-12-20. `tests/test_threshold.py` adds 18 more covering selection: that
+a tied plateau resolves to its midpoint rather than its edge, that max-F1 would
+pick the identical row (so offering it would be one option presented as two),
+and that each way of appearing to choose a threshold without choosing one — an
+unargued recall floor, a floor silently ignored, an unreachable floor — raises
+instead. Suite 97.
+
 ### Two items already closed
 
 **Matching the evaluation precision path — not needed.** The worry was that
@@ -424,9 +433,13 @@ blocker, not the network.
    difference. The `S/(S+1)` Dice collapse is reported analytically instead — it
    is a derivation, not an experiment. Record this in the thesis as a scope
    decision justified by §8.4, not as unfinished work.
-6. Threshold selection on validation (`threshold.py` still says "selection
-   TODO") and the full-scene check. Secondary, but the threshold is a real
-   methodological gap: every reported number assumes 0.5.
+6. ~~Threshold selection on validation and the full-scene check.~~ Threshold
+   selection **done 2026-12-20** — `select_threshold()` is implemented with two
+   argued criteria and covers all four models. It closes the methodological gap
+   without changing a conclusion: max-IoU cuts of 0.46 / 0.23 / 0.56 / 0.56 move
+   test F1 by −0.0055 to +0.0072, every shift an order of magnitude under the
+   0.082 MDE, and the ranking is unchanged, so 0.5 remains the headline. The
+   full-scene check is still open.
 
 One thing not in the original plan, worth deciding deliberately: the U-Net
 dataset applies **no augmentation** at all — no flips, no rotations

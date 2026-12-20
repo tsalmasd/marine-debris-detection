@@ -366,11 +366,23 @@ collapse). Nothing more.
 
 ---
 
-### Step 7 — Threshold as a second operating point (optional, last)
-Unchanged from `NEXT_STEPS.md`: implement `select_threshold()` in
-`src/validation/threshold.py`, choose on validation, freeze, then report as a
-secondary row. Keep 0.5 as the headline. Do it for all three models, or for
-none.
+### Step 7 — Threshold as a second operating point — DONE 2026-12-20
+`select_threshold()` is implemented with two argued criteria (max IoU;
+precision subject to a required recall floor), and the sweep covers **all four**
+models rather than three — the Random Forest included, since a cut chosen for one
+model does not transfer to another.
+
+Chosen on validation, frozen, applied once to test: cuts of 0.46 (RF), 0.23
+(U-Net), 0.56 (CNN-16), 0.56 (CNN-32) move test F1 by −0.0055, +0.0026, +0.0027
+and +0.0072. Every shift is an order of magnitude below the 0.082 MDE and the
+ranking is unchanged, so **0.5 stays the headline** and the frozen cuts are a
+secondary row, exactly as planned.
+
+Two results worth reporting rather than burying. The Random Forest is the one
+model whose shift exceeds its own seed spread (−0.0055 against ±0.0031), and it
+is a *loss* — honest validation selection hurts the strongest model, which is
+the val/test shift of §1.3 showing up again. And a 0.95 recall floor is
+unreachable: the U-Net tops out at 0.9386 validation recall at any cut.
 
 ---
 
@@ -468,8 +480,9 @@ operating points; SegFormer, if a supervisor asks for it.
       reason. The `S/(S+1)` collapse is derived analytically instead and pinned
       by `tests/test_losses.py`; the docstring at `train_unet.py` now describes
       it.
-- [ ] Step 7 — `select_threshold()` (optional; `threshold.py` still says
-      "deliberately unimplemented" — every reported number assumes 0.5)
+- [x] Step 7 — `select_threshold()` implemented for all four models, cuts
+      chosen on val and frozen; 0.5 kept as the headline because no shift is
+      resolvable (−0.0055 to +0.0072 F1 against an MDE of 0.082)
 - [x] README updated: four-model table, corrected claims, new commands
 - [x] Thesis text updated in the same pass as the README (as before)
 
