@@ -271,19 +271,67 @@ def _print_sweep(rows: list[dict], every: int = 5) -> None:
               f"{r['f1']:>8.4f}{r['iou']:>8.4f}{r['tp']:>8d}{r['fp']:>8d}{r['fn']:>8d}")
 
 
-def _load_probabilities(split: str, checkpoint: str, batch_size: int, device: str):
-    """One forward pass over ``split``; returns flat (y_true, y_prob)."""
-    from src.data.patch_dataset import MaridaSegmentationDataset
-    from src.models.unet import load_checkpoint, resolve_bands
+DEFAULT_CHECKPOINTS = {
+    "unet": MODEL_PATH,
+    "cnn": os.path.join(MODEL_DIR, "cnn_w16.pt"),
+    "rf": os.path.join(MODEL_DIR, "rf_baseline"),
+}
 
-    model, mean, std = load_checkpoint(checkpoint, device=device)
-    bands = resolve_bands(checkpoint, model)
-    ds = MaridaSegmentationDataset(
-        PATCHES_ROOT, os.path.join(SPLITS_DIR, f"{split}_X.txt"),
-        bands=bands, mean=mean, std=std,
-    )
-    loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=0)
-    return collect_flat_probabilities(model, loader, device)
+
+def _load_probabilities(
+    split: str, checkpoint: str, batch_size: int, device: str, model_kind: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    One inference pass over ``split``; returns flat (y_true, y_prob).
+
+    Covers every model in the comparison, because a threshold chosen for one of
+    them says nothing about the others: the plan's rule is all models or none
+    (REVISED_PLAN.md, Step 7). Each branch reuses that model's own evaluation
+    path rather than reimplementing it, so the probabilities here are the same
+    ones its reported metrics come from.
+
+      - ``unet`` -- dense per-pixel segmentation over the whole patch.
+      - ``cnn``  -- the window classifiers; ``checkpoint`` sets W (16 or 32).
+      - ``rf``   -- ``checkpoint`` is a joblib *prefix*, not a file.
+    """
+    if model_kind == "unet":
+        from src.data.patch_dataset import MaridaSegmentationDataset
+        from src.models.unet import load_checkpoint, resolve_bands
+
+        model, mean, std = load_checkpoint(checkpoint, device=device)
+        bands = resolve_bands(checkpoint, model)
+        ds = MaridaSegmentationDataset(
+            PATCHES_ROOT, os.path.join(SPLITS_DIR, f"{split}_X.txt"),
+            bands=bands, mean=mean, std=std,
+        )
+        loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=0)
+        return collect_flat_probabilities(model, loader, device)
+
+    if model_kind == "cnn":
+        from src.validation.evaluate_cnn import (
+            build_loader,
+            collect_window_predictions,
+        )
+
+        model, _ds, loader, _bands = build_loader(
+            checkpoint, batch_size, 0, device, split=split
+        )
+        return collect_window_predictions(model, loader, device)
+
+    if model_kind == "rf":
+        from src.data.dataset_loader import RF_BANDS, load_split
+        from src.models.random_forest import load_model, prepare_rf_data
+
+        clf, scaler = load_model(checkpoint)
+        bands, labels = load_split(
+            PATCHES_ROOT, os.path.join(SPLITS_DIR, f"{split}_X.txt"),
+            bands=RF_BANDS,
+        )
+        # 256*256 == every valid pixel; prepare_rf_data subsamples by default.
+        X, y = prepare_rf_data(bands, labels, max_pixels_per_patch=256 * 256)
+        return y, clf.predict_proba(scaler.transform(X))[:, 1]
+
+    raise ValueError(f"unknown model_kind {model_kind!r}")
 
 
 def main() -> None:
@@ -291,7 +339,13 @@ def main() -> None:
     parser.add_argument("--split", default="val", choices=["val", "test"],
                         help="Split to sweep. Select ONLY on val; --split test is "
                              "for inspection after the threshold is frozen.")
-    parser.add_argument("--checkpoint", default=MODEL_PATH)
+    parser.add_argument("--model", default="unet", choices=["unet", "cnn", "rf"],
+                        help="Which model to sweep. A cut chosen for one model "
+                             "does not transfer to another, so each needs its own.")
+    parser.add_argument("--checkpoint", default=None,
+                        help="Defaults per --model (see DEFAULT_CHECKPOINTS). For "
+                             "--model cnn this selects the window size; for "
+                             "--model rf it is a joblib prefix, not a file.")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--criterion", default="max_iou",
                         choices=["max_iou", "recall_constrained"],
@@ -309,18 +363,23 @@ def main() -> None:
                         help="Optional path to write the full sweep as JSON.")
     args = parser.parse_args()
 
+    checkpoint = args.checkpoint or DEFAULT_CHECKPOINTS[args.model]
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Device: {device} | split: {args.split}")
+    print(f"Device: {device} | split: {args.split} | model: {args.model} "
+          f"| checkpoint: {checkpoint}")
 
     y_true, y_prob = _load_probabilities(
-        args.split, args.checkpoint, args.batch_size, device
+        args.split, checkpoint, args.batch_size, device, args.model
     )
     print(f"Valid pixels: {len(y_true):,} | debris: {int(y_true.sum()):,}")
 
     rows = sweep_thresholds(y_true, y_prob)
     _print_sweep(rows)
 
-    payload: dict = {"split": args.split, "sweep": rows}
+    payload: dict = {
+        "split": args.split, "model": args.model,
+        "checkpoint": checkpoint, "sweep": rows,
+    }
 
     if args.split == "test":
         # Inspection only. Printing a "best" row here invites exactly the
@@ -365,7 +424,7 @@ def main() -> None:
         if args.apply_to_test:
             print(f"\nFreezing {chosen:.2f} and evaluating on test...")
             yt, yp = _load_probabilities(
-                "test", args.checkpoint, args.batch_size, device
+                "test", checkpoint, args.batch_size, device, args.model
             )
             frozen = sweep_thresholds(yt, yp, thresholds=np.array([chosen]))[0]
             half = sweep_thresholds(yt, yp, thresholds=np.array([0.5]))[0]

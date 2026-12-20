@@ -64,8 +64,15 @@ def collect_window_predictions(
     return np.concatenate(ys), np.concatenate(ps)
 
 
-def build_test_loader(ckpt_path: str, batch_size: int, num_workers: int, device: str):
-    """Rebuild the exact dataset a checkpoint was trained for, and load it."""
+def build_loader(ckpt_path: str, batch_size: int, num_workers: int, device: str,
+                 split: str = "test"):
+    """
+    Rebuild the exact dataset a checkpoint was trained for, and load it.
+
+    ``split`` defaults to test so existing callers are unchanged;
+    ``src.validation.threshold`` passes "val" to sweep the decision cut on the
+    split where selecting one is legitimate.
+    """
     model, mean, std = load_checkpoint(ckpt_path, device=device)
     bands = load_checkpoint_bands(ckpt_path)
     if bands is None:
@@ -75,7 +82,7 @@ def build_test_loader(ckpt_path: str, batch_size: int, num_workers: int, device:
         )
     test_ds = MaridaWindowDataset(
         PATCHES_ROOT,
-        os.path.join(SPLITS_DIR, "test_X.txt"),
+        os.path.join(SPLITS_DIR, f"{split}_X.txt"),
         window=model.window_size,
         bands=bands,
         mean=mean,
@@ -105,7 +112,7 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Device: {device} | checkpoint: {args.ckpt} | threshold: {args.threshold}")
 
-    model, test_ds, test_loader, bands = build_test_loader(
+    model, test_ds, test_loader, bands = build_loader(
         args.ckpt, args.batch_size, args.num_workers, device
     )
     tag = args.tag or os.path.splitext(os.path.basename(args.ckpt))[0]
